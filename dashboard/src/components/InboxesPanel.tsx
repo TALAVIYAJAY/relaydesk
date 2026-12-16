@@ -13,6 +13,11 @@ const DEFAULT_FIELDS: PreChatField[] = [
   { id: "email", label: "Email", type: "email", required: true, options: [] },
 ];
 
+const PRESET_ORIGINS = [
+  { value: "http://localhost:8080", label: "Demo Store (http://localhost:8080)" },
+  { value: "http://localhost", label: "Localhost (http://localhost)" },
+];
+
 export default function InboxesPanel({ inboxes, onRefresh }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -155,7 +160,19 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Website URL</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-medium text-slate-600">Website URL</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setWebsiteUrl("http://localhost:8080");
+                  syncOriginFromUrl("http://localhost:8080");
+                }}
+                className="text-[11px] text-blue-600 hover:underline"
+              >
+                Use Demo Site
+              </button>
+            </div>
             <input
               required
               value={websiteUrl}
@@ -171,46 +188,72 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
 
         <div className="space-y-2">
           <label className="block text-xs font-medium text-slate-600">
-            Allowed Website Domains <span className="text-slate-400 font-normal">(auto-added from Website URL)</span>
+            Allowed Website Domains
           </label>
-          <div className="flex flex-wrap gap-1.5">
-            {allowedOrigins.map((org) => (
-              <span
-                key={org}
-                className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-xs px-2.5 py-1 rounded-full"
-              >
-                {org}
-                <button
-                  type="button"
-                  onClick={() => setAllowedOrigins(allowedOrigins.filter((o) => o !== org))}
-                  className="text-blue-500 hover:text-blue-800 font-bold"
-                >
-                  ×
-                </button>
-              </span>
+          <div className="flex flex-wrap gap-4 text-xs">
+            {PRESET_ORIGINS.map((opt) => (
+              <label key={opt.value} className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={allowedOrigins.includes(opt.value)}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setAllowedOrigins([...allowedOrigins, opt.value]);
+                    } else {
+                      setAllowedOrigins(allowedOrigins.filter((o) => o !== opt.value));
+                    }
+                  }}
+                />
+                {opt.label}
+              </label>
             ))}
           </div>
-          <div className="flex gap-2">
-            <input
-              value={extraDomain}
-              onChange={(e) => setExtraDomain(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addExtraDomain();
-                }
-              }}
-              placeholder="Add another domain (e.g. http://localhost)"
-              className="flex-1 border border-slate-300 rounded px-3 py-1 text-xs"
-            />
-            <button
-              type="button"
-              onClick={addExtraDomain}
-              className="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded font-medium"
-            >
-              + Add
-            </button>
-          </div>
+
+          <details className="text-xs text-slate-600">
+            <summary className="cursor-pointer text-slate-500 hover:text-slate-800">
+              Custom domains ({allowedOrigins.length} selected)
+            </summary>
+            <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {allowedOrigins.map((org) => (
+                  <span
+                    key={org}
+                    className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-xs px-2.5 py-0.5 rounded-full"
+                  >
+                    {org}
+                    <button
+                      type="button"
+                      onClick={() => setAllowedOrigins(allowedOrigins.filter((o) => o !== org))}
+                      className="text-blue-500 hover:text-blue-800 font-bold"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={extraDomain}
+                  onChange={(e) => setExtraDomain(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addExtraDomain();
+                    }
+                  }}
+                  placeholder="Add custom domain (e.g. https://shop.com)"
+                  className="flex-1 border border-slate-300 rounded px-3 py-1 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={addExtraDomain}
+                  className="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded font-medium"
+                >
+                  + Add
+                </button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div className="grid grid-cols-3 gap-3">
