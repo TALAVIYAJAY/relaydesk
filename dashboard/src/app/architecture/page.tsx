@@ -68,38 +68,66 @@ const TABLES = [
   {
     id: "users",
     name: "users",
+    x: 20,
+    y: 25,
+    w: 245,
+    h: 145,
     desc: "Staff accounts (Admin & Agent) with bcrypt hashes, online/busy/offline status, and max_open_chats.",
-    cols: ["id (UUID PK)", "email (UNIQUE)", "password_hash", "role (admin|agent)", "all_inboxes (bool)", "status", "max_open_chats"],
-    links: ["agent_inbox_access", "conversations"],
-  },
-  {
-    id: "inboxes",
-    name: "inboxes",
-    desc: "Each inbox represents one website with allowed_origins, prechat_fields (JSONB), and widget_key.",
-    cols: ["id (UUID PK)", "name", "website_url", "allowed_origins (JSONB)", "prechat_fields (JSONB)", "widget_key (UNIQUE)", "is_enabled"],
+    cols: ["id (UUID PK)", "email (UNIQUE)", "password_hash", "role (admin|agent)", "all_inboxes (bool)", "status | max_open_chats"],
     links: ["agent_inbox_access", "conversations"],
   },
   {
     id: "agent_inbox_access",
     name: "agent_inbox_access",
+    x: 335,
+    y: 40,
+    w: 245,
+    h: 95,
     desc: "Many-to-many join table controlling which specific inboxes each agent can access.",
-    cols: ["user_id (UUID PK, FK -> users)", "inbox_id (UUID PK, FK -> inboxes)"],
+    cols: ["user_id (PK, FK -> users)", "inbox_id (PK, FK -> inboxes)"],
     links: ["users", "inboxes"],
+  },
+  {
+    id: "inboxes",
+    name: "inboxes",
+    x: 650,
+    y: 25,
+    w: 250,
+    h: 145,
+    desc: "Each inbox represents one website with allowed_origins, prechat_fields (JSONB), and widget_key.",
+    cols: ["id (UUID PK)", "name | website_url", "allowed_origins (JSONB)", "prechat_fields (JSONB)", "widget_key (UNIQUE)", "is_enabled | auto_assign"],
+    links: ["agent_inbox_access", "conversations"],
   },
   {
     id: "conversations",
     name: "conversations",
+    x: 165,
+    y: 235,
+    w: 280,
+    h: 155,
     desc: "One chat thread per visitor session. Tracks assigned agent, status, last_seq, and transcript_sent.",
-    cols: ["id (UUID PK)", "inbox_id (FK -> inboxes)", "assigned_agent_id (FK -> users)", "visitor_session_id (UUID)", "status (open|pending|resolved)", "last_seq", "transcript_sent"],
+    cols: ["id (UUID PK)", "inbox_id (FK -> inboxes)", "assigned_agent_id (FK -> users)", "visitor_session_id (UUID)", "status (open|pending|resolved)", "last_seq | transcript_sent"],
     links: ["inboxes", "users", "messages"],
   },
   {
     id: "messages",
     name: "messages",
+    x: 545,
+    y: 235,
+    w: 295,
+    h: 155,
     desc: "Ordered chat & system timeline. Partial unique index on client_msg_id prevents duplicates.",
-    cols: ["id (UUID PK)", "conversation_id (FK -> conversations)", "seq (UNIQUE w/ conv_id)", "sender_type (visitor|staff|system)", "body", "client_msg_id (PARTIAL UNIQUE)", "event_type"],
+    cols: ["id (UUID PK)", "conversation_id (FK -> conversations)", "seq (UNIQUE w/ conv_id)", "sender_type (visitor|staff|system)", "body", "client_msg_id (PARTIAL UNIQUE)"],
     links: ["conversations"],
   },
+];
+
+const FK_EDGES = [
+  { from: "users", to: "agent_inbox_access", x1: 265, y1: 80, x2: 335, y2: 80, lx: 300, ly: 70, label: "1:N user_id" },
+  { from: "inboxes", to: "agent_inbox_access", x1: 650, y1: 80, x2: 580, y2: 80, lx: 615, ly: 70, label: "1:N inbox_id" },
+  { from: "users", to: "conversations", x1: 145, y1: 170, x2: 245, y2: 235, lx: 155, ly: 212, label: "assigned_agent_id" },
+  { from: "inboxes", to: "conversations", x1: 720, y1: 170, x2: 385, y2: 235, lx: 560, ly: 196, label: "inbox_id" },
+  { from: "conversations", to: "messages", x1: 445, y1: 312, x2: 545, y2: 312, lx: 495, ly: 300, label: "1:N conv_id" },
 ];
 
 export default function ArchitecturePage() {
@@ -246,34 +274,57 @@ export default function ArchitecturePage() {
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <div>
             <h2 className="text-lg font-bold">Database Schema & Foreign Keys (Click any table)</h2>
-            <p className="text-xs text-slate-500">All visitor-facing IDs use UUIDs. Highlighted cards show connected foreign-key tables.</p>
+            <p className="text-xs text-slate-500">Visual ER diagram with foreign-key lines connecting related tables. Click a table to highlight its relationships.</p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-            {TABLES.map((t) => {
-              const isSelected = t.id === selectedTable;
-              const isLinked = selTableObj.links.includes(t.id);
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setSelectedTable(t.id)}
-                  className={`text-left rounded-lg p-3 border transition ${
-                    isSelected
-                      ? "border-blue-600 bg-blue-50 ring-2 ring-blue-200"
-                      : isLinked
-                        ? "border-amber-400 bg-amber-50"
-                        : "border-slate-200 bg-white hover:bg-slate-50"
-                  }`}
-                >
-                  <div className="font-mono font-bold text-xs text-slate-900 mb-2">{t.name}</div>
-                  <ul className="space-y-1 text-[11px] font-mono text-slate-600">
-                    {t.cols.map((c) => (
-                      <li key={c} className="truncate">{c}</li>
+          <div className="overflow-x-auto border border-slate-100 rounded-lg bg-slate-50/50 p-3">
+            <svg viewBox="0 0 920 415" className="w-full min-w-[760px] h-auto">
+              {FK_EDGES.map((e) => {
+                const isActive = e.from === selectedTable || e.to === selectedTable;
+                return (
+                  <g key={`${e.from}-${e.to}`}>
+                    <line
+                      x1={e.x1}
+                      y1={e.y1}
+                      x2={e.x2}
+                      y2={e.y2}
+                      className={isActive ? "stroke-blue-600 stroke-[2.5] flow-line" : "stroke-slate-300 stroke-[1.5]"}
+                    />
+                    <rect x={e.lx - 44} y={e.ly - 10} width="88" height="16" rx="4" className={isActive ? "fill-blue-100" : "fill-slate-100"} />
+                    <text x={e.lx} y={e.ly + 2} textAnchor="middle" className={`text-[10px] font-mono ${isActive ? "fill-blue-800 font-bold" : "fill-slate-500"}`}>
+                      {e.label}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {TABLES.map((t) => {
+                const isSelected = t.id === selectedTable;
+                const isLinked = selTableObj.links.includes(t.id);
+                const boxCls = isSelected
+                  ? "fill-blue-50 stroke-blue-600 stroke-2"
+                  : isLinked
+                    ? "fill-amber-50 stroke-amber-500 stroke-[1.8]"
+                    : "fill-white stroke-slate-300 stroke-1";
+                const headCls = isSelected ? "fill-blue-600" : isLinked ? "fill-amber-500" : "fill-slate-700";
+
+                return (
+                  <g key={t.id} onClick={() => setSelectedTable(t.id)} className="cursor-pointer">
+                    <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="8" className={boxCls} />
+                    <rect x={t.x} y={t.y} width={t.w} height="24" rx="8" className={headCls} />
+                    <rect x={t.x} y={t.y + 16} width={t.w} height="8" className={headCls} />
+                    <text x={t.x + 10} y={t.y + 16} className="text-xs font-mono font-bold fill-white">
+                      {t.name}
+                    </text>
+                    {t.cols.map((col, idx) => (
+                      <text key={col} x={t.x + 10} y={t.y + 42 + idx * 18} className="text-[11px] font-mono fill-slate-700">
+                        {col}
+                      </text>
                     ))}
-                  </ul>
-                </button>
-              );
-            })}
+                  </g>
+                );
+              })}
+            </svg>
           </div>
 
           <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs text-slate-700">
