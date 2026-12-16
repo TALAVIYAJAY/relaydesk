@@ -69,11 +69,11 @@ def run_quiet(cmd: list[str], stdin_text: str | None = None) -> subprocess.Compl
 def print_result(name: str, desc: str, passed: bool, detail: str = "") -> None:
     status = "PASSED" if passed else "FAILED"
     suffix = f" ({detail})" if detail else ""
-    print(f"[{status}] {name:<28} | {desc}{suffix}")
+    print(f"[{status}] {name:<28} | {desc}{suffix}", flush=True)
 
 
 def main() -> None:
-    print("Running RelayDesk full verification suite...\n")
+    print("Running RelayDesk full verification suite...\n", flush=True)
     results: list[tuple[str, str, bool, str]] = []
 
     # 1. Docker Compose Up
@@ -132,8 +132,8 @@ def main() -> None:
         "--host", "http://nginx", "--only-summary",
     ])
     loc_out = (loc.stdout or "") + "\n" + (loc.stderr or "")
-    agg_match = re.search(r"Aggregated\s+(\d+)\s+(\d+)\(([^)]+)\).*?\|\s+([\d.]+)", loc_out)
-    loc_detail = f"{agg_match.group(1)} reqs, {agg_match.group(3)} fail, {agg_match.group(4)} req/s" if agg_match else ""
+    agg_match = re.search(r"Aggregated\s+(\d+)\s+(\d+)\(([^)]+)\)", loc_out)
+    loc_detail = f"{agg_match.group(1)} reqs, {agg_match.group(3)} fail" if agg_match else ""
     ok_loc = loc.returncode == 0 or (agg_match is not None and float(agg_match.group(3).rstrip("%")) < 2.0)
     results.append(("Locust 1000-User Load", "1,000 concurrent WS visitors behind Nginx", ok_loc, loc_detail))
     print_result(*results[-1])
