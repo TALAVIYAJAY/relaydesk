@@ -1,0 +1,11 @@
+{
+  "name": "relaydesk-widget",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/widget.ts --bundle --minify --outfile=dist/widget.js --target=es2020"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2"
+  }
+}

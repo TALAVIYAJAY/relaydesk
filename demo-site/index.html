@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RelayDesk Demo Storefront</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 48px auto; padding: 0 20px; color: #111827; }
+    .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px; background: #f9fafb; margin-top: 20px; }
+    input { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; width: 320px; }
+    button { padding: 8px 14px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+  </style>
+  <script>
+    // Dynamically inject the widget script from ?key= or localStorage so you can test any created inbox right away.
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const key = params.get("key") || localStorage.getItem("demo_widget_key") || "";
+      if (key) {
+        localStorage.setItem("demo_widget_key", key);
+        const s = document.createElement("script");
+        s.src = "http://localhost/widget.js";
+        s.dataset.widgetKey = key;
+        s.dataset.apiUrl = "http://localhost";
+        s.async = true;
+        document.head.appendChild(s);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <h1>Acme Demo Website</h1>
+  <p>This standalone HTML page runs on <code>http://localhost:8080</code> (separate origin from the dashboard) to verify the embedded <code>widget.js</code> snippet.</p>
+  <div class="card">
+    <h3>Load Inbox Widget</h3>
+    <p>Paste the <strong>Widget Key</strong> from your Admin Dashboard (or pass <code>?key=YOUR_KEY</code> in the URL):</p>
+    <input id="keyInput" placeholder="Enter data-widget-key..." />
+    <button onclick="applyKey()">Load Widget</button>
+  </div>
+  <script>
+    const inp = document.getElementById("keyInput");
+    inp.value = localStorage.getItem("demo_widget_key") || "";
+    function applyKey() {
+      const val = inp.value.trim();
+      if (!val) return;
+      localStorage.setItem("demo_widget_key", val);
+      window.location.search = "?key=" + encodeURIComponent(val);
+    }
+  </script>
+</body>
+</html>
