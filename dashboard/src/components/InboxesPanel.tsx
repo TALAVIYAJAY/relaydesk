@@ -18,6 +18,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
   const [name, setName] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("http://localhost:8080");
   const [allowedOrigins, setAllowedOrigins] = useState("http://localhost:8080, http://localhost");
+  const [originsEdited, setOriginsEdited] = useState(false);
   const [greeting, setGreeting] = useState("Hi! How can we help you today?");
   const [themeColor, setThemeColor] = useState("#2563eb");
   const [autoAssign, setAutoAssign] = useState(true);
@@ -32,6 +33,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
     setName("");
     setWebsiteUrl("http://localhost:8080");
     setAllowedOrigins("http://localhost:8080, http://localhost");
+    setOriginsEdited(false);
     setGreeting("Hi! How can we help you today?");
     setThemeColor("#2563eb");
     setAutoAssign(true);
@@ -132,7 +134,18 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
             <input
               required
               value={websiteUrl}
-              onChange={(e) => setWebsiteUrl(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setWebsiteUrl(val);
+                if (!originsEdited) {
+                  try {
+                    const origin = new URL(val).origin;
+                    setAllowedOrigins(`${origin}, http://localhost`);
+                  } catch {
+                    // ignore partial URL while typing
+                  }
+                }
+              }}
               className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm"
             />
           </div>
@@ -140,12 +153,15 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
 
         <div>
           <label className="block text-xs font-medium text-slate-600 mb-1">
-            Allowed Origins (comma-separated)
+            Allowed Website Origins <span className="text-slate-400 font-normal">(auto-filled from Website URL)</span>
           </label>
           <input
             required
             value={allowedOrigins}
-            onChange={(e) => setAllowedOrigins(e.target.value)}
+            onChange={(e) => {
+              setOriginsEdited(true);
+              setAllowedOrigins(e.target.value);
+            }}
             className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm"
           />
         </div>
@@ -240,7 +256,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                         setFields(copy);
                       }}
                     />
-                    Req
+                    Required
                   </label>
                   <div className="col-span-3 flex justify-end gap-1">
                     <button

@@ -3,46 +3,49 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RelayDesk Demo Storefront</title>
+  <title>Acme Store — Live Support Demo</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 48px auto; padding: 0 20px; color: #111827; }
-    .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 20px; background: #f9fafb; margin-top: 20px; }
-    input { padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; width: 320px; }
-    button { padding: 8px 14px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin: 56px auto; padding: 0 24px; color: #111827; line-height: 1.6; }
+    .hero { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; }
+    .badge { display: inline-block; background: #dbeafe; color: #1d4ed8; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+    details { margin-top: 24px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; background: #fff; font-size: 14px; }
+    summary { cursor: pointer; font-weight: 600; color: #475569; }
+    input { padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; width: 280px; margin-right: 8px; }
+    button { padding: 7px 14px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
   </style>
   <script>
-    // Dynamically inject the widget script from ?key= or localStorage so you can test any created inbox right away.
     (function () {
       const params = new URLSearchParams(window.location.search);
-      const key = params.get("key") || localStorage.getItem("demo_widget_key") || "";
-      if (key) {
-        localStorage.setItem("demo_widget_key", key);
-        const s = document.createElement("script");
-        s.src = "http://localhost/widget.js";
-        s.dataset.widgetKey = key;
-        s.dataset.apiUrl = "http://localhost";
-        s.async = true;
-        document.head.appendChild(s);
-      }
+      const key = params.get("key") || "demo-acme-support-key";
+      const s = document.createElement("script");
+      s.src = "http://localhost/widget.js";
+      s.dataset.widgetKey = key;
+      s.dataset.apiUrl = "http://localhost";
+      s.async = true;
+      document.head.appendChild(s);
     })();
   </script>
 </head>
 <body>
-  <h1>Acme Demo Website</h1>
-  <p>This standalone HTML page runs on <code>http://localhost:8080</code> (separate origin from the dashboard) to verify the embedded <code>widget.js</code> snippet.</p>
-  <div class="card">
-    <h3>Load Inbox Widget</h3>
-    <p>Paste the <strong>Widget Key</strong> from your Admin Dashboard (or pass <code>?key=YOUR_KEY</code> in the URL):</p>
-    <input id="keyInput" placeholder="Enter data-widget-key..." />
-    <button onclick="applyKey()">Load Widget</button>
+  <div class="hero">
+    <span class="badge">Live Chat Demo</span>
+    <h1 style="margin: 12px 0 8px;">Welcome to Acme Store</h1>
+    <p style="margin: 0; color: #475569;">
+      Click the blue chat bubble in the bottom-right corner to start a live support conversation.
+    </p>
   </div>
+
+  <details>
+    <summary>Switch to a different inbox widget (optional)</summary>
+    <p style="margin: 10px 0;">Paste another inbox's Widget Key if you created a new inbox in the Admin Dashboard:</p>
+    <input id="keyInput" placeholder="Enter widget key..." />
+    <button onclick="applyKey()">Load Inbox</button>
+  </details>
+
   <script>
-    const inp = document.getElementById("keyInput");
-    inp.value = localStorage.getItem("demo_widget_key") || "";
     function applyKey() {
-      const val = inp.value.trim();
+      const val = document.getElementById("keyInput").value.trim();
       if (!val) return;
-      localStorage.setItem("demo_widget_key", val);
       window.location.search = "?key=" + encodeURIComponent(val);
     }
   </script>
