@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import AgentsPanel from "@/components/AgentsPanel";
 import ConversationsPanel from "@/components/ConversationsPanel";
 import InboxesPanel from "@/components/InboxesPanel";
@@ -164,6 +165,9 @@ export default function HomePage() {
           <span className="text-xs text-slate-600">
             {user.name} <span className="text-slate-400">({user.role})</span>
           </span>
+          <Link href="/architecture" className="text-xs text-blue-600 hover:underline font-medium">
+            Architecture
+          </Link>
           <button
             onClick={() => {
               localStorage.removeItem("rd_token");
