@@ -9,7 +9,13 @@ interface Props {
   token: string;
 }
 
-export default function ConversationsPanel({ user, inboxes, token }: Props) {
+const STATUS_BADGE: Record<Conversation["status"], string> = {
+  open: "bg-green-100 text-green-700",
+  pending: "bg-amber-100 text-amber-700",
+  resolved: "bg-slate-200 text-slate-600",
+};
+
+export default function ConversationsPanel({ inboxes, token }: Props) {
   const [view, setView] = useState<"mine" | "unassigned" | "all">("all");
   const [inboxFilter, setInboxFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -20,6 +26,7 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
   const [assignable, setAssignable] = useState<User[]>([]);
   const [transferTarget, setTransferTarget] = useState("");
   const [transferNote, setTransferNote] = useState("");
+  const [transferredMsg, setTransferredMsg] = useState(false);
   const [reply, setReply] = useState("");
   const [visitorTyping, setVisitorTyping] = useState(false);
 
@@ -66,7 +73,12 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
       ws.onmessage = (ev) => {
         try {
           const data = JSON.parse(ev.data);
-          if (data.type === "conversation.created" || data.type === "conversation.assigned" || data.type === "conversation.transferred" || data.type === "conversation.updated") {
+          if (
+            data.type === "conversation.created" ||
+            data.type === "conversation.assigned" ||
+            data.type === "conversation.transferred" ||
+            data.type === "conversation.updated"
+          ) {
             loadList();
             const cid = data.conversation_id || data.conversation?.id;
             if (cid && cid === selectedIdRef.current) {
@@ -133,21 +145,36 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
     }
   }
 
+  async function changeStatus(st: Conversation["status"]) {
+    if (!activeConv) return;
+    const updated = await conversationApi.updateStatus(activeConv.id, st);
+    setActiveConv(updated);
+    const full = await conversationApi.get(activeConv.id);
+    setMessages(full.messages);
+    loadList();
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100vh-120px)]">
-      {/* Left: Conversation List */}
+      {/* Left: Chat List */}
       <div className="lg:col-span-3 bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
         <div className="p-3 border-b border-slate-200 space-y-2">
           <div className="flex gap-1">
-            {(["mine", "unassigned", "all"] as const).map((v) => (
+            {(
+              [
+                { id: "mine", label: "My Chats" },
+                { id: "unassigned", label: "Waiting" },
+                { id: "all", label: "All" },
+              ] as const
+            ).map((v) => (
               <button
-                key={v}
-                onClick={() => setView(v)}
-                className={`flex-1 py-1 text-xs font-medium rounded capitalize ${
-                  view === v ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700"
+                key={v.id}
+                onClick={() => setView(v.id)}
+                className={`flex-1 py-1 text-xs font-medium rounded ${
+                  view === v.id ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-700"
                 }`}
               >
-                {v}
+                {v.label}
               </button>
             ))}
           </div>
@@ -157,7 +184,7 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
               onChange={(e) => setInboxFilter(e.target.value)}
               className="border border-slate-300 rounded px-2 py-1 text-xs"
             >
-              <option value="">All Inboxes</option>
+              <option value="">All Websites</option>
               {inboxes.map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.name}
@@ -182,13 +209,11 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
             <button
               key={c.id}
               onClick={() => openConversation(c.id)}
-              className={`w-full text-left p-3 hover:bg-slate-50 ${
-                selectedId === c.id ? "bg-blue-50" : ""
-              }`}
+              className={`w-full text-left p-3 hover:bg-slate-50 ${selectedId === c.id ? "bg-blue-50" : ""}`}
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-sm truncate">
-                  {c.visitor_name || c.visitor_email || `Visitor ${c.id.slice(0, 6)}`}
+                  {c.visitor_name || c.visitor_email || "Website Visitor"}
                 </span>
                 {c.unread_staff_count > 0 && (
                   <span className="bg-blue-600 text-white text-xs px-1.5 py-0.5 rounded-full">
@@ -196,51 +221,60 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
                   </span>
                 )}
               </div>
-              <div className="text-xs text-slate-500 flex justify-between mt-1">
-                <span>{c.assigned_agent_name || "Unassigned"}</span>
-                <span className="capitalize">{c.status}</span>
+              <div className="text-xs text-slate-500 flex items-center justify-between mt-1">
+                <span className="truncate">{c.assigned_agent_name || "Waiting in queue"}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[11px] capitalize ${STATUS_BADGE[c.status]}`}>
+                  {c.status}
+                </span>
               </div>
             </button>
           ))}
           {conversations.length === 0 && (
-            <div className="p-6 text-center text-xs text-slate-400">No conversations match filters.</div>
+            <div className="p-6 text-center text-xs text-slate-400">No chats match these filters.</div>
           )}
         </div>
       </div>
 
-      {/* Center: Timeline */}
+      {/* Center: Chat Window */}
       <div className="lg:col-span-6 bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
         {activeConv ? (
           <>
             <div className="p-3 border-b border-slate-200 flex items-center justify-between">
               <div>
-                <div className="font-semibold text-sm">
-                  {activeConv.visitor_name || activeConv.visitor_email || activeConv.id}
+                <div className="font-semibold text-sm flex items-center gap-2">
+                  {activeConv.visitor_name || activeConv.visitor_email || "Website Visitor"}
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] capitalize ${STATUS_BADGE[activeConv.status]}`}>
+                    {activeConv.status}
+                  </span>
                 </div>
                 <div className="text-xs text-slate-500">
-                  Assigned: {activeConv.assigned_agent_name || "Unassigned"} · Status: {activeConv.status}
+                  Assigned to: {activeConv.assigned_agent_name || "Waiting in queue"}
                 </div>
               </div>
               <div className="flex gap-1.5">
-                {(["open", "pending", "resolved"] as const).map((st) => (
+                {activeConv.status === "resolved" ? (
                   <button
-                    key={st}
-                    onClick={async () => {
-                      const updated = await conversationApi.updateStatus(activeConv.id, st);
-                      setActiveConv(updated);
-                      const full = await conversationApi.get(activeConv.id);
-                      setMessages(full.messages);
-                      loadList();
-                    }}
-                    className={`px-2.5 py-1 text-xs rounded capitalize border ${
-                      activeConv.status === st
-                        ? "bg-slate-900 text-white border-slate-900"
-                        : "bg-white text-slate-700 border-slate-300"
-                    }`}
+                    onClick={() => changeStatus("open")}
+                    className="px-3 py-1 text-xs rounded bg-blue-600 text-white font-medium hover:bg-blue-700"
                   >
-                    {st}
+                    Reopen Chat
                   </button>
-                ))}
+                ) : (
+                  <>
+                    <button
+                      onClick={() => changeStatus("pending")}
+                      className="px-2.5 py-1 text-xs rounded border border-slate-300 text-slate-700 hover:bg-slate-50"
+                    >
+                      Mark Pending
+                    </button>
+                    <button
+                      onClick={() => changeStatus("resolved")}
+                      className="px-3 py-1 text-xs rounded bg-green-600 text-white font-medium hover:bg-green-700"
+                    >
+                      Resolve Chat
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -295,31 +329,32 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
           </>
         ) : (
           <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
-            Select a conversation to view messages
+            Select a chat on the left to reply
           </div>
         )}
       </div>
 
-      {/* Right: Pre-chat answers & Transfer */}
+      {/* Right: Visitor Details & Transfer */}
       <div className="lg:col-span-3 bg-white border border-slate-200 rounded-lg p-4 space-y-5 overflow-y-auto">
         {activeConv ? (
           <>
             <div>
-              <h3 className="font-semibold text-sm mb-2">Visitor Details & Pre-Chat</h3>
+              <h3 className="font-semibold text-sm mb-2">Visitor Details</h3>
               <div className="text-xs space-y-1.5 text-slate-700">
-                <div>
-                  <span className="font-medium">ID:</span> {activeConv.id}
-                </div>
                 {Object.entries(activeConv.prechat_answers || {}).map(([k, v]) => (
                   <div key={k}>
                     <span className="font-medium">{k}:</span> {v}
                   </div>
                 ))}
+                {Object.keys(activeConv.prechat_answers || {}).length === 0 && (
+                  <div className="text-slate-400">No pre-chat form answers.</div>
+                )}
+                <div className="text-[11px] text-slate-400 pt-2">Chat ID: {activeConv.id.slice(0, 8)}...</div>
               </div>
             </div>
 
             <div className="border-t border-slate-200 pt-4 space-y-2">
-              <h3 className="font-semibold text-sm">Transfer Conversation</h3>
+              <h3 className="font-semibold text-sm">Transfer Chat</h3>
               <select
                 value={transferTarget}
                 onChange={(e) => setTransferTarget(e.target.value)}
@@ -334,7 +369,7 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
               <input
                 value={transferNote}
                 onChange={(e) => setTransferNote(e.target.value)}
-                placeholder="Optional internal note..."
+                placeholder="Note for teammate (optional)"
                 className="w-full border border-slate-300 rounded px-2.5 py-1.5 text-xs"
               />
               <button
@@ -347,18 +382,20 @@ export default function ConversationsPanel({ user, inboxes, token }: Props) {
                   );
                   setActiveConv(updated);
                   setTransferNote("");
+                  setTransferredMsg(true);
+                  setTimeout(() => setTransferredMsg(false), 2000);
                   const full = await conversationApi.get(activeConv.id);
                   setMessages(full.messages);
                   loadList();
                 }}
                 className="w-full bg-slate-800 hover:bg-slate-900 text-white py-1.5 rounded text-xs font-medium"
               >
-                Transfer
+                {transferredMsg ? "Transferred ✓" : "Transfer"}
               </button>
             </div>
           </>
         ) : (
-          <div className="text-xs text-slate-400">No conversation selected.</div>
+          <div className="text-xs text-slate-400">No chat selected.</div>
         )}
       </div>
     </div>

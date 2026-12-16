@@ -111,10 +111,15 @@ interface ChatMessage {
   const titleEl = document.createElement("div");
   titleEl.className = "rd-title";
   titleEl.textContent = "Support";
+  const subEl = document.createElement("div");
+  subEl.style.cssText = "font-size:11px;opacity:0.85;";
+  subEl.textContent = "Online · Replies in minutes";
+  const titleWrap = document.createElement("div");
+  titleWrap.append(titleEl, subEl);
   const closeBtn = document.createElement("button");
   closeBtn.className = "rd-close";
   closeBtn.textContent = "×";
-  head.append(titleEl, closeBtn);
+  head.append(titleWrap, closeBtn);
   box.appendChild(head);
 
   const contentArea = document.createElement("div");
@@ -221,6 +226,7 @@ interface ChatMessage {
     ws = new WebSocket(`${wsBase}/ws/visitor?token=${encodeURIComponent(visitorToken)}`);
 
     ws.onopen = () => {
+      subEl.textContent = "Online · Replies in minutes";
       ws?.send(JSON.stringify({ type: "sync", after_seq: lastSeq }));
     };
 
@@ -233,6 +239,8 @@ interface ChatMessage {
           if (data.message) addMessage(data.message);
         } else if (data.type === "typing" && data.sender_type === "staff" && typingEl) {
           typingEl.textContent = data.is_typing ? `${data.sender_name || "Agent"} is typing...` : "";
+        } else if (data.type === "error" && typingEl) {
+          typingEl.textContent = data.detail || "Unable to send message";
         }
       } catch {
         // ignore malformed frames
@@ -240,6 +248,7 @@ interface ChatMessage {
     };
 
     ws.onclose = () => {
+      subEl.textContent = "Reconnecting...";
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       reconnectTimer = window.setTimeout(connectWebSocket, 2000);
     };

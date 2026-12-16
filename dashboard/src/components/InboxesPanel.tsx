@@ -17,8 +17,8 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("http://localhost:8080");
-  const [allowedOrigins, setAllowedOrigins] = useState("http://localhost:8080, http://localhost");
-  const [originsEdited, setOriginsEdited] = useState(false);
+  const [allowedOrigins, setAllowedOrigins] = useState<string[]>(["http://localhost:8080"]);
+  const [extraDomain, setExtraDomain] = useState("");
   const [greeting, setGreeting] = useState("Hi! How can we help you today?");
   const [themeColor, setThemeColor] = useState("#2563eb");
   const [autoAssign, setAutoAssign] = useState(true);
@@ -32,8 +32,8 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
     setEditingId(null);
     setName("");
     setWebsiteUrl("http://localhost:8080");
-    setAllowedOrigins("http://localhost:8080, http://localhost");
-    setOriginsEdited(false);
+    setAllowedOrigins(["http://localhost:8080"]);
+    setExtraDomain("");
     setGreeting("Hi! How can we help you today?");
     setThemeColor("#2563eb");
     setAutoAssign(true);
@@ -47,7 +47,8 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
     setEditingId(inbox.id);
     setName(inbox.name);
     setWebsiteUrl(inbox.website_url);
-    setAllowedOrigins(inbox.allowed_origins.join(", "));
+    setAllowedOrigins(inbox.allowed_origins.length ? inbox.allowed_origins : []);
+    setExtraDomain("");
     setGreeting(inbox.greeting_message);
     setThemeColor(inbox.theme_color);
     setAutoAssign(inbox.auto_assign);
@@ -57,17 +58,41 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
     setError("");
   }
 
+  function syncOriginFromUrl(urlStr: string) {
+    try {
+      const origin = new URL(urlStr).origin.toLowerCase();
+      setAllowedOrigins((prev) => (prev.includes(origin) ? prev : [origin, ...prev]));
+    } catch {
+      // ignore partial URL while typing
+    }
+  }
+
+  function addExtraDomain() {
+    const raw = extraDomain.trim();
+    if (!raw) return;
+    let normalized = raw;
+    try {
+      normalized = new URL(raw.startsWith("http") ? raw : `https://${raw}`).origin.toLowerCase();
+    } catch {
+      normalized = raw.replace(/\/+$/, "").toLowerCase();
+    }
+    if (!allowedOrigins.includes(normalized)) {
+      setAllowedOrigins([...allowedOrigins, normalized]);
+    }
+    setExtraDomain("");
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const origins = allowedOrigins
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    if (allowedOrigins.length === 0) {
+      setError("Please add at least one allowed website domain.");
+      return;
+    }
     const payload = {
       name,
       website_url: websiteUrl,
-      allowed_origins: origins,
+      allowed_origins: allowedOrigins,
       greeting_message: greeting,
       theme_color: themeColor,
       auto_assign: autoAssign,
@@ -108,7 +133,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-lg">{editingId ? "Edit Inbox" : "Create Inbox"}</h2>
+          <h2 className="font-semibold text-lg">{editingId ? "Edit Inbox" : "Add Website Inbox"}</h2>
           {editingId && (
             <button type="button" onClick={resetForm} className="text-sm text-slate-500 hover:underline">
               Cancel Edit
@@ -116,7 +141,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
           )}
         </div>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded">{error}</p>}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -135,40 +160,62 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
               required
               value={websiteUrl}
               onChange={(e) => {
-                const val = e.target.value;
-                setWebsiteUrl(val);
-                if (!originsEdited) {
-                  try {
-                    const origin = new URL(val).origin;
-                    setAllowedOrigins(`${origin}, http://localhost`);
-                  } catch {
-                    // ignore partial URL while typing
-                  }
-                }
+                setWebsiteUrl(e.target.value);
+                syncOriginFromUrl(e.target.value);
               }}
+              placeholder="https://yourwebsite.com"
               className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm"
             />
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Allowed Website Origins <span className="text-slate-400 font-normal">(auto-filled from Website URL)</span>
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-slate-600">
+            Allowed Website Domains <span className="text-slate-400 font-normal">(auto-added from Website URL)</span>
           </label>
-          <input
-            required
-            value={allowedOrigins}
-            onChange={(e) => {
-              setOriginsEdited(true);
-              setAllowedOrigins(e.target.value);
-            }}
-            className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm"
-          />
+          <div className="flex flex-wrap gap-1.5">
+            {allowedOrigins.map((org) => (
+              <span
+                key={org}
+                className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-xs px-2.5 py-1 rounded-full"
+              >
+                {org}
+                <button
+                  type="button"
+                  onClick={() => setAllowedOrigins(allowedOrigins.filter((o) => o !== org))}
+                  className="text-blue-500 hover:text-blue-800 font-bold"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={extraDomain}
+              onChange={(e) => setExtraDomain(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addExtraDomain();
+                }
+              }}
+              placeholder="Add another domain (e.g. http://localhost)"
+              className="flex-1 border border-slate-300 rounded px-3 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={addExtraDomain}
+              className="text-xs bg-slate-100 hover:bg-slate-200 px-3 py-1 rounded font-medium"
+            >
+              + Add
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-3">
           <div className="col-span-2">
-            <label className="block text-xs font-medium text-slate-600 mb-1">Greeting Message</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Welcome Greeting</label>
             <input
               required
               value={greeting}
@@ -190,11 +237,11 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
         <div className="flex flex-wrap gap-5 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={isEnabled} onChange={(e) => setIsEnabled(e.target.checked)} />
-            Enabled
+            Widget Enabled
           </label>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={autoAssign} onChange={(e) => setAutoAssign(e.target.checked)} />
-            Auto-assign (Round Robin)
+            Auto-assign chats (Round Robin)
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -202,7 +249,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
               checked={prechatEnabled}
               onChange={(e) => setPrechatEnabled(e.target.checked)}
             />
-            Pre-chat Form Enabled
+            Ask visitor details before chat starts
           </label>
         </div>
 
@@ -228,7 +275,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                       copy[idx] = { ...f, label: e.target.value };
                       setFields(copy);
                     }}
-                    placeholder="Label"
+                    placeholder="Field Label"
                     className="col-span-4 border border-slate-300 rounded px-2 py-1 text-xs bg-white"
                   />
                   <select
@@ -261,6 +308,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                   <div className="col-span-3 flex justify-end gap-1">
                     <button
                       type="button"
+                      title="Move Up"
                       onClick={() => moveField(idx, -1)}
                       className="px-1.5 py-0.5 text-xs border rounded bg-white"
                     >
@@ -268,6 +316,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                     </button>
                     <button
                       type="button"
+                      title="Move Down"
                       onClick={() => moveField(idx, 1)}
                       className="px-1.5 py-0.5 text-xs border rounded bg-white"
                     >
@@ -275,6 +324,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                     </button>
                     <button
                       type="button"
+                      title="Remove"
                       onClick={() => setFields(fields.filter((_, i) => i !== idx))}
                       className="px-1.5 py-0.5 text-xs border rounded text-red-600 bg-white"
                     >
@@ -296,7 +346,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                       };
                       setFields(copy);
                     }}
-                    placeholder="Dropdown options (comma-separated)"
+                    placeholder="Options (e.g. Sales, Support, Billing)"
                     className="w-full border border-slate-300 rounded px-2 py-1 text-xs bg-white"
                   />
                 )}
@@ -309,18 +359,18 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
           type="submit"
           className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm font-medium"
         >
-          {editingId ? "Update Inbox" : "Create Inbox"}
+          {editingId ? "Save Changes" : "Create Inbox"}
         </button>
       </form>
 
       <div className="space-y-4">
         {inboxes.map((inbox) => (
-          <div key={inbox.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2">
+          <div key={inbox.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-semibold">{inbox.name}</h3>
                 <p className="text-xs text-slate-500">
-                  {inbox.website_url} · Origins: {inbox.allowed_origins.join(", ")}
+                  {inbox.website_url} · {inbox.allowed_origins.length} allowed domain(s)
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -352,7 +402,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
             <div className="bg-slate-900 text-slate-100 p-2.5 rounded text-xs font-mono overflow-x-auto">
               {inbox.snippet}
             </div>
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex items-center gap-4 text-xs">
               <button
                 onClick={() => {
                   navigator.clipboard.writeText(inbox.snippet);
@@ -361,7 +411,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                 }}
                 className="text-blue-600 hover:underline font-medium"
               >
-                {copiedId === inbox.id ? "Copied!" : "Copy Snippet"}
+                {copiedId === inbox.id ? "Copied ✓" : "Copy Widget Code"}
               </button>
               <a
                 href={`http://localhost:8080/?key=${encodeURIComponent(inbox.widget_key)}`}
@@ -369,7 +419,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                 rel="noreferrer"
                 className="text-blue-600 hover:underline font-medium"
               >
-                Open Demo Site with Widget ↗
+                Test on Demo Site ↗
               </a>
             </div>
           </div>

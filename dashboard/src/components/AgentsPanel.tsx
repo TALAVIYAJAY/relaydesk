@@ -10,6 +10,7 @@ interface Props {
 }
 
 export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -18,28 +19,56 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
   const [maxOpen, setMaxOpen] = useState(5);
   const [error, setError] = useState("");
 
-  async function handleCreate(e: React.FormEvent) {
+  function resetForm() {
+    setEditingId(null);
+    setName("");
+    setEmail("");
+    setPassword("");
+    setAllInboxes(false);
+    setSelectedInboxes([]);
+    setMaxOpen(5);
+    setError("");
+  }
+
+  function startEdit(ag: User) {
+    setEditingId(ag.id);
+    setName(ag.name);
+    setEmail(ag.email);
+    setPassword("");
+    setAllInboxes(ag.all_inboxes);
+    setSelectedInboxes(ag.inbox_ids || []);
+    setMaxOpen(ag.max_open_chats);
+    setError("");
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     try {
-      await agentApi.create({
-        name,
-        email,
-        password,
-        all_inboxes: allInboxes,
-        inbox_ids: allInboxes ? [] : selectedInboxes,
-        max_open_chats: maxOpen,
-      });
-      setName("");
-      setEmail("");
-      setPassword("");
-      setAllInboxes(false);
-      setSelectedInboxes([]);
-      setMaxOpen(5);
+      if (editingId) {
+        const payload: Record<string, unknown> = {
+          name,
+          all_inboxes: allInboxes,
+          inbox_ids: allInboxes ? [] : selectedInboxes,
+          max_open_chats: maxOpen,
+        };
+        if (password.trim()) payload.password = password;
+        await agentApi.update(editingId, payload);
+      } else {
+        await agentApi.create({
+          name,
+          email,
+          password,
+          all_inboxes: allInboxes,
+          inbox_ids: allInboxes ? [] : selectedInboxes,
+          max_open_chats: maxOpen,
+        });
+      }
+      resetForm();
       onRefresh();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
-      setError(msg || "Failed to create agent");
+      setError(msg || "Failed to save agent");
     }
   }
 
@@ -49,17 +78,25 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <h2 className="font-semibold text-lg">Add Agent</h2>
-        {error && <p className="text-sm text-red-600">{error}</p>}
+      <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-lg">{editingId ? "Edit Team Member" : "Add Team Member"}</h2>
+          {editingId && (
+            <button type="button" onClick={resetForm} className="text-sm text-slate-500 hover:underline">
+              Cancel Edit
+            </button>
+          )}
+        </div>
+        {error && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded">{error}</p>}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Name</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
             <input
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder="Priya Sharma"
               className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm"
             />
           </div>
@@ -67,19 +104,23 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
             <label className="block text-xs font-medium text-slate-600 mb-1">Email</label>
             <input
               required
+              disabled={Boolean(editingId)}
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm"
+              placeholder="priya@company.com"
+              className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm disabled:bg-slate-100"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Password (min 8 chars)</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              {editingId ? "New Password (optional)" : "Password (min 8 chars)"}
+            </label>
             <input
-              required
+              required={!editingId}
               minLength={8}
               type="password"
               value={password}
@@ -88,11 +129,11 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Max Open Chats</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Max Simultaneous Chats</label>
             <input
               type="number"
               min={1}
-              max={100}
+              max={1000}
               value={maxOpen}
               onChange={(e) => setMaxOpen(Number(e.target.value))}
               className="w-full border border-slate-300 rounded px-3 py-1.5 text-sm"
@@ -100,15 +141,20 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
           </div>
         </div>
 
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={allInboxes} onChange={(e) => setAllInboxes(e.target.checked)} />
-          Grant access to all inboxes
-        </label>
-
-        {!allInboxes && (
-          <div className="space-y-1">
-            <span className="text-xs font-medium text-slate-600">Select Inboxes</span>
-            <div className="flex flex-wrap gap-3">
+        <div className="space-y-2">
+          <span className="block text-xs font-medium text-slate-600">Which websites can they access?</span>
+          <div className="flex gap-4 text-sm">
+            <label className="flex items-center gap-1.5">
+              <input type="radio" checked={allInboxes} onChange={() => setAllInboxes(true)} />
+              All Websites
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="radio" checked={!allInboxes} onChange={() => setAllInboxes(false)} />
+              Selected Websites Only
+            </label>
+          </div>
+          {!allInboxes && (
+            <div className="flex flex-wrap gap-3 pt-1">
               {inboxes.map((ib) => (
                 <label key={ib.id} className="flex items-center gap-1.5 text-sm">
                   <input
@@ -120,14 +166,14 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
                 </label>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         <button
           type="submit"
           className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm font-medium"
         >
-          Create Agent
+          {editingId ? "Save Changes" : "Create Agent"}
         </button>
       </form>
 
@@ -138,16 +184,29 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
             className="bg-white border border-slate-200 rounded-lg p-4 flex items-center justify-between"
           >
             <div>
-              <div className="font-semibold">
-                {ag.name}{" "}
-                <span className="text-xs font-normal text-slate-500">({ag.status})</span>
+              <div className="font-semibold flex items-center gap-2">
+                {ag.name}
+                <span className="text-xs font-normal px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 capitalize">
+                  {ag.status}
+                </span>
+                {!ag.is_active && (
+                  <span className="text-xs font-normal px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                    Deactivated
+                  </span>
+                )}
               </div>
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-slate-500 mt-0.5">
                 {ag.email} · Max chats: {ag.max_open_chats} ·{" "}
-                {ag.all_inboxes ? "All inboxes" : `${ag.inbox_ids.length} inbox(es)`}
+                {ag.all_inboxes ? "All websites" : `${ag.inbox_ids.length} website(s)`}
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                onClick={() => startEdit(ag)}
+                className="text-xs border border-slate-300 px-2.5 py-1 rounded hover:bg-slate-50"
+              >
+                Edit
+              </button>
               <button
                 onClick={async () => {
                   await agentApi.update(ag.id, { is_active: !ag.is_active });
@@ -169,6 +228,11 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
             </div>
           </div>
         ))}
+        {agents.length === 0 && (
+          <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-sm text-slate-400">
+            No agents yet. Add your first team member on the left.
+          </div>
+        )}
       </div>
     </div>
   );
