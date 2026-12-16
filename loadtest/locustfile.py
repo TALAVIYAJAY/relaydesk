@@ -58,8 +58,8 @@ class VisitorWSUser(HttpUser):
                     }
                 )
             )
-            # Drain any queued broadcast frames (message.new) until our message.ack arrives
-            while True:
+            # Drain queued broadcast frames (message.new) up to 5 frames until our message.ack arrives
+            for _ in range(5):
                 raw = self.ws.recv()
                 frame = json.loads(raw)
                 if frame.get("type") == "message.ack" and frame.get("client_msg_id") == cid:

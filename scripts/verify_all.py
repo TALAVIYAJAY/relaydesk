@@ -128,7 +128,7 @@ def main() -> None:
         "-e", f"LOAD_WIDGET_KEY={widget_key}",
         "backend-1",
         "locust", "-f", "/loadtest/locustfile.py",
-        "--headless", "-u", "1000", "-r", "20", "-t", "60s",
+        "--headless", "-u", "1000", "-r", "20", "-t", "60s", "--stop-timeout", "5",
         "--host", "http://nginx", "--only-summary",
     ])
     loc_out = (loc.stdout or "") + "\n" + (loc.stderr or "")
