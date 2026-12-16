@@ -1,7 +1,10 @@
 import asyncio
 import uuid
+from unittest.mock import AsyncMock, patch
+
 import pytest
 import pytest_asyncio
+from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
@@ -10,6 +13,7 @@ from app.db import AsyncSessionLocal, engine
 from app.main import app
 from app.redis_client import close_redis, get_redis
 from app.seed import seed_admin
+from app.worker import send_transcript_email
 
 settings = get_settings()
 
@@ -21,6 +25,8 @@ async def clean_db():
         await db.execute(text("TRUNCATE messages, conversations, agent_inbox_access, inboxes, users CASCADE"))
         await db.commit()
     await seed_admin()
+    await close_redis()
+    await engine.dispose()
     yield
     await get_redis().flushdb()
     await close_redis()
@@ -94,6 +100,19 @@ async def test_auth_rbac_and_origin_and_prechat(client: AsyncClient):
         json={"widget_key": inbox["widget_key"], "answers": {"name": "Bob", "email": "bob@test.com"}},
     )
     assert disabled_sess.status_code == 403
+
+    # Re-enable inbox with prechat_enabled=False -> empty answers succeed without rebuild
+    await client.patch(
+        f"/api/inboxes/{inbox['id']}",
+        headers=admin_hdr,
+        json={"is_enabled": True, "prechat_enabled": False},
+    )
+    no_prechat_sess = await client.post(
+        "/api/widget/session",
+        headers={"Origin": "https://shop.example.com"},
+        json={"widget_key": inbox["widget_key"], "answers": {}},
+    )
+    assert no_prechat_sess.status_code == 201
 
 
 @pytest.mark.asyncio
@@ -197,6 +216,16 @@ async def test_inbox_access_visitor_isolation_and_transfer(client: AsyncClient):
     assert tr.status_code == 200
     assert tr.json()["assigned_agent_id"] == ag_all["id"]
 
+    # Transfer to an Admin also succeeds
+    admin_me = (await client.get("/api/auth/me", headers=admin_hdr)).json()
+    tr_admin = await client.post(
+        f"/api/conversations/{s1['conversation_id']}/transfer",
+        headers={"Authorization": f"Bearer {tok_all}"},
+        json={"target_user_id": admin_me["id"], "note": "To admin"},
+    )
+    assert tr_admin.status_code == 200
+    assert tr_admin.json()["assigned_agent_id"] == admin_me["id"]
+
     # Admin can reply to conversation assigned to an agent
     admin_reply = await client.post(
         f"/api/conversations/{s1['conversation_id']}/messages",
@@ -228,12 +257,136 @@ async def test_inbox_access_visitor_isolation_and_transfer(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_brute_force_lockout_and_xss_payload(client: AsyncClient):
+    admin_tok = await _login(client, settings.admin_email, settings.admin_password)
+    admin_hdr = {"Authorization": f"Bearer {admin_tok}"}
+    ib = (
+        await client.post(
+            "/api/inboxes",
+            headers=admin_hdr,
+            json={
+                "name": "XSSBox",
+                "website_url": "http://xss.test",
+                "allowed_origins": ["http://xss.test"],
+                "prechat_enabled": True,
+                "prechat_fields": [{"id": "name", "label": "Name", "type": "text", "required": True, "options": []}],
+            },
+        )
+    ).json()
+
+    xss = "<script>alert(1)</script>"
+    sess = (
+        await client.post(
+            "/api/widget/session",
+            headers={"Origin": "http://xss.test"},
+            json={"widget_key": ib["widget_key"], "answers": {"name": xss}},
+        )
+    ).json()
+    msg = await client.post(
+        "/api/widget/messages",
+        headers={"X-Visitor-Token": sess["visitor_token"]},
+        json={"body": xss, "client_msg_id": str(uuid.uuid4())},
+    )
+    assert msg.status_code == 201
+    assert msg.json()["body"] == xss
+
     # 5 failed logins trigger 429 lockout
     for _ in range(5):
         r = await client.post("/api/auth/login", json={"email": settings.admin_email, "password": "wrong"})
         assert r.status_code == 401
     locked = await client.post("/api/auth/login", json={"email": settings.admin_email, "password": settings.admin_password})
     assert locked.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_visitor_rate_limit_and_transcript_idempotency(client: AsyncClient):
+    admin_tok = await _login(client, settings.admin_email, settings.admin_password)
+    admin_hdr = {"Authorization": f"Bearer {admin_tok}"}
+    ib = (
+        await client.post(
+            "/api/inboxes",
+            headers=admin_hdr,
+            json={
+                "name": "RateBox",
+                "website_url": "http://rate.test",
+                "allowed_origins": ["http://rate.test"],
+                "prechat_enabled": True,
+                "prechat_fields": [{"id": "email", "label": "Email", "type": "email", "required": True, "options": []}],
+            },
+        )
+    ).json()
+    sess = (
+        await client.post(
+            "/api/widget/session",
+            headers={"Origin": "http://rate.test"},
+            json={"widget_key": ib["widget_key"], "answers": {"email": "visitor@example.com"}},
+        )
+    ).json()
+
+    # 60 messages allowed, 61st throttled with 429
+    for i in range(60):
+        r = await client.post(
+            "/api/widget/messages",
+            headers={"X-Visitor-Token": sess["visitor_token"]},
+            json={"body": f"msg {i}", "client_msg_id": str(uuid.uuid4())},
+        )
+        assert r.status_code == 201
+    throttled = await client.post(
+        "/api/widget/messages",
+        headers={"X-Visitor-Token": sess["visitor_token"]},
+        json={"body": "flood", "client_msg_id": str(uuid.uuid4())},
+    )
+    assert throttled.status_code == 429
+
+    # Transcript worker sends once and is idempotent on retry
+    with patch("app.worker.aiosmtplib.send", new_callable=AsyncMock) as mock_send:
+        res1 = await send_transcript_email({}, sess["conversation_id"])
+        res2 = await send_transcript_email({}, sess["conversation_id"])
+        assert res1 == "sent"
+        assert res2 == "already_sent"
+        assert mock_send.await_count == 1
+
+
+def test_websocket_auth_inbox_check_and_reconnect_sync():
+    with TestClient(app) as tc:
+        tok = tc.post("/api/auth/login", json={"email": settings.admin_email, "password": settings.admin_password}).json()["access_token"]
+        hdr = {"Authorization": f"Bearer {tok}"}
+
+        ib_a = tc.post(
+            "/api/inboxes",
+            headers=hdr,
+            json={"name": "WSA", "website_url": "http://wsa.test", "allowed_origins": ["http://wsa.test"], "prechat_enabled": False},
+        ).json()
+        ib_b = tc.post(
+            "/api/inboxes",
+            headers=hdr,
+            json={"name": "WSB", "website_url": "http://wsb.test", "allowed_origins": ["http://wsb.test"], "prechat_enabled": False},
+        ).json()
+        tc.post(
+            "/api/agents",
+            headers=hdr,
+            json={"name": "WSAgA", "email": "wsaga@test.com", "password": "Password123", "all_inboxes": False, "inbox_ids": [ib_a["id"]]},
+        )
+        tok_a = tc.post("/api/auth/login", json={"email": "wsaga@test.com", "password": "Password123"}).json()["access_token"]
+
+        s_b = tc.post("/api/widget/session", headers={"Origin": "http://wsb.test"}, json={"widget_key": ib_b["widget_key"], "answers": {}}).json()
+
+        # Staff WS rejects Agent A trying to send to Inbox B
+        with tc.websocket_connect(f"/ws/staff?token={tok_a}") as sws:
+            sws.send_json({"type": "message.send", "conversation_id": s_b["conversation_id"], "body": "Hack", "client_msg_id": "1"})
+            err = sws.receive_json()
+            assert err["type"] == "error" and err["detail"] == "Forbidden"
+
+        # Visitor WS persists message and sync(after_seq=0) replays it on reconnect
+        with tc.websocket_connect(f"/ws/visitor?token={s_b['visitor_token']}") as vws:
+            vws.send_json({"type": "message.send", "body": "Before drop", "client_msg_id": "c1"})
+            ack = vws.receive_json()
+            assert ack["type"] == "message.ack"
+
+        with tc.websocket_connect(f"/ws/visitor?token={s_b['visitor_token']}") as vws2:
+            vws2.send_json({"type": "sync", "after_seq": 0})
+            synced = vws2.receive_json()
+            assert synced["type"] == "sync.messages"
+            assert any(m["body"] == "Before drop" for m in synced["messages"])
 
 
 @pytest.mark.asyncio
