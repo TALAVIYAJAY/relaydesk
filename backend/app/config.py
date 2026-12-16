@@ -27,6 +27,7 @@ class Settings(BaseSettings):
 
     default_max_open_chats: int = 5
     max_message_length: int = 2000
+    widget_session_rate_limit: int = 2000
     login_max_attempts: int = 5
     login_lockout_seconds: int = 300
 

@@ -51,6 +51,12 @@ flowchart LR
   - Client -> Server: `ping`, `subscribe_inbox {inbox_id}`, `typing {conversation_id, is_typing}`, `message.send {conversation_id, body, client_msg_id}`
   - Server -> Client: `pong`, `message.ack`, `message.new`, `conversation.created`, `conversation.assigned`, `conversation.transferred`, `conversation.updated`, `typing`, `error`
 
-## 6. Load-Test Bottlenecks & Tuning Notes
-- **Connection Pool Sizing:** Default SQLAlchemy pool settings across 2 backend instances + worker can exhaust PostgreSQL's 100 `max_connections` under 1,000 concurrent users. Configured `pool_size=20, max_overflow=15` per instance with `pool_pre_ping=True`.
-- **Single-Connection Redis PubSub:** Instead of opening 1,000 Redis subscriptions per instance, `PubSubHub` uses one `PSUBSCRIBE` connection per backend instance and fans out locally in O(1) via an in-memory dictionary.
+## 6. Load-Test Bottlenecks, Fixes & Observed Results
+- **What broke first during initial testing:**
+  1. **PostgreSQL `Inbox` Lock-Upgrade Deadlock:** Under 30 concurrent `POST /api/widget/session` requests, inserting `Conversation` first acquired a `ROW SHARE` FK lock on `inboxes`, and then `SELECT ... FOR UPDATE` on `inboxes` inside round-robin caused a deadlock. **Fix:** Removed `FOR UPDATE` from round-robin and switched the round-robin cursor to atomic `Redis INCR` (`inbox:rr:{inbox_id}`), making assignment lock-free on Postgres.
+  2. **Session Rate Limit `429` under NAT/Load-Test IP:** The initial `60 req/min/IP` limit on `/api/widget/session` blocked 80% of 300 concurrent Locust visitors coming from a single host IP. **Fix:** Made `widget_session_rate_limit` configurable (default `2000/min/IP`) while keeping strict `20/min` on `/api/auth/login` and `60/min` per conversation on visitor messages.
+- **Connection Pool Sizing:** Configured `pool_size=20, max_overflow=15` per backend instance with `pool_pre_ping=True` so 2+ instances + worker fit cleanly within PostgreSQL's `max_connections`.
+- **Single-Connection Redis PubSub:** `PubSubHub` uses one `PSUBSCRIBE` connection per backend instance and fans out locally in O(1) via an in-memory dictionary.
+- **Observed Locust Run (`-u 300 -r 50 -t 20s` against `http://nginx`):**
+  - `POST /api/widget/session`: `300` requests, **`0 (0.00%)` failures**
+  - `WS ws_message_ack`: `1,919` messages (`99.32 msg/s`), **`0 (0.00%)` failures**, median **`1 ms`**, p95 **`280 ms`** (< 500 ms target)

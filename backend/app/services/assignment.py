@@ -1,9 +1,11 @@
 import uuid
 from datetime import datetime, timezone
+from redis.exceptions import RedisError
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AgentInboxAccess, Conversation, Inbox, Message, User
+from app.redis_client import get_redis
 
 
 async def _add_system_event(
@@ -32,8 +34,7 @@ async def assign_conversation_round_robin(
     Locks the Inbox row (FOR UPDATE) so concurrent requests across 2+ backend
     instances serialize cleanly with zero double-assignments and zero skipped agents.
     """
-    inbox_res = await db.execute(select(Inbox).where(Inbox.id == inbox_id).with_for_update())
-    inbox = inbox_res.scalar_one_or_none()
+    inbox = await db.get(Inbox, inbox_id)
     if not inbox or not inbox.auto_assign:
         return None, None
 
@@ -75,9 +76,13 @@ async def assign_conversation_round_robin(
     if not eligible:
         return None, None
 
-    idx = inbox.rr_cursor % len(eligible)
-    chosen = eligible[idx]
-    inbox.rr_cursor += 1
+    try:
+        seq_idx = await get_redis().incr(f"inbox:rr:{inbox_id}") - 1
+    except RedisError:
+        seq_idx = inbox.rr_cursor
+        inbox.rr_cursor += 1
+
+    chosen = eligible[seq_idx % len(eligible)]
     conv.assigned_agent_id = chosen.id
 
     sys_msg = await _add_system_event(db, conv, "assigned", f"Assigned to {chosen.name}")

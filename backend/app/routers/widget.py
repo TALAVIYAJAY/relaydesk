@@ -146,10 +146,9 @@ async def create_widget_session(
     db: AsyncSession = Depends(get_db),
 ):
     ip = get_client_ip(request)
-    await check_rate_limit(f"rl:widget_sess:{ip}", limit=60, window_seconds=60)
+    await check_rate_limit(f"rl:widget_sess:{ip}", limit=settings.widget_session_rate_limit, window_seconds=60)
 
-    # Lock the Inbox row first (before inserting Conversation) to avoid FK share->exclusive deadlocks under concurrency.
-    res = await db.execute(select(Inbox).where(Inbox.widget_key == payload.widget_key).with_for_update())
+    res = await db.execute(select(Inbox).where(Inbox.widget_key == payload.widget_key))
     inbox = res.scalar_one_or_none()
     if not inbox:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Widget not found")

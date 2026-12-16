@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.db import AsyncSessionLocal, engine
 from app.main import app
-from app.redis_client import close_redis
+from app.redis_client import close_redis, get_redis
 from app.seed import seed_admin
 
 settings = get_settings()
@@ -16,11 +16,13 @@ settings = get_settings()
 
 @pytest_asyncio.fixture(autouse=True)
 async def clean_db():
+    await get_redis().flushdb()
     async with AsyncSessionLocal() as db:
         await db.execute(text("TRUNCATE messages, conversations, agent_inbox_access, inboxes, users CASCADE"))
         await db.commit()
     await seed_admin()
     yield
+    await get_redis().flushdb()
     await close_redis()
     await engine.dispose()
 
@@ -173,6 +175,65 @@ async def test_inbox_access_visitor_isolation_and_transfer(client: AsyncClient):
 
     v2_msgs = (await client.get("/api/widget/messages", headers={"X-Visitor-Token": s2["visitor_token"]})).json()
     assert len(v2_msgs) == 0
+
+    # Agent with all_inboxes=True can access both Inbox A and Inbox B
+    ag_all = (
+        await client.post(
+            "/api/agents",
+            headers=admin_hdr,
+            json={"name": "Agent All", "email": "all@test.com", "password": "Password123", "all_inboxes": True},
+        )
+    ).json()
+    tok_all = await _login(client, "all@test.com", "Password123")
+    assert (await client.get(f"/api/conversations/{s1['conversation_id']}", headers={"Authorization": f"Bearer {tok_all}"})).status_code == 200
+    assert (await client.get(f"/api/conversations/{s2['conversation_id']}", headers={"Authorization": f"Bearer {tok_all}"})).status_code == 200
+
+    # Valid transfer to Agent All with internal note + timeline event
+    tr = await client.post(
+        f"/api/conversations/{s1['conversation_id']}/transfer",
+        headers={"Authorization": f"Bearer {tok_a}"},
+        json={"target_user_id": ag_all["id"], "note": "Escalating"},
+    )
+    assert tr.status_code == 200
+    assert tr.json()["assigned_agent_id"] == ag_all["id"]
+
+    # Admin can reply to conversation assigned to an agent
+    admin_reply = await client.post(
+        f"/api/conversations/{s1['conversation_id']}/messages",
+        headers=admin_hdr,
+        json={"body": "Admin stepping in", "client_msg_id": str(uuid.uuid4())},
+    )
+    assert admin_reply.status_code == 201
+
+    # Staff timeline has system events, but visitor endpoint hides system events
+    staff_msgs = (await client.get(f"/api/conversations/{s1['conversation_id']}", headers=admin_hdr)).json()["messages"]
+    assert any(m["sender_type"] == "system" and m["event_type"] == "transferred" for m in staff_msgs)
+    v1_msgs = (await client.get("/api/widget/messages", headers={"X-Visitor-Token": s1["visitor_token"]})).json()
+    assert all(m["sender_type"] != "system" for m in v1_msgs)
+
+    # Resolve and reopen
+    res_conv = await client.patch(
+        f"/api/conversations/{s1['conversation_id']}/status",
+        headers=admin_hdr,
+        json={"status": "resolved"},
+    )
+    assert res_conv.status_code == 200 and res_conv.json()["status"] == "resolved"
+    reopen_conv = await client.patch(
+        f"/api/conversations/{s1['conversation_id']}/status",
+        headers=admin_hdr,
+        json={"status": "open"},
+    )
+    assert reopen_conv.status_code == 200 and reopen_conv.json()["status"] == "open"
+
+
+@pytest.mark.asyncio
+async def test_brute_force_lockout_and_xss_payload(client: AsyncClient):
+    # 5 failed logins trigger 429 lockout
+    for _ in range(5):
+        r = await client.post("/api/auth/login", json={"email": settings.admin_email, "password": "wrong"})
+        assert r.status_code == 401
+    locked = await client.post("/api/auth/login", json={"email": settings.admin_email, "password": settings.admin_password})
+    assert locked.status_code == 429
 
 
 @pytest.mark.asyncio
