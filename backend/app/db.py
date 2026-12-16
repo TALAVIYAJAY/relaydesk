@@ -6,11 +6,11 @@ from app.config import get_settings
 
 settings = get_settings()
 
-# Keep pool_size modest per instance so 2+ instances + worker fit cleanly in Postgres max_connections.
+# Keep pool_size modest per worker so 2 instances x 2 workers + arq fit cleanly in Postgres max_connections.
 engine = create_async_engine(
     settings.database_url,
-    pool_size=20,
-    max_overflow=15,
+    pool_size=10,
+    max_overflow=10,
     pool_pre_ping=True,
 )
 

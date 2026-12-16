@@ -86,7 +86,7 @@ class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     all_inboxes: bool = False
     inbox_ids: list[uuid.UUID] = Field(default_factory=list)
-    max_open_chats: int = Field(default=5, ge=1, le=100)
+    max_open_chats: int = Field(default=5, ge=1, le=1000)
 
 
 class AgentUpdate(BaseModel):
@@ -95,7 +95,7 @@ class AgentUpdate(BaseModel):
     is_active: bool | None = None
     all_inboxes: bool | None = None
     inbox_ids: list[uuid.UUID] | None = None
-    max_open_chats: int | None = Field(default=None, ge=1, le=100)
+    max_open_chats: int | None = Field(default=None, ge=1, le=1000)
 
 
 class AgentStatusUpdate(BaseModel):

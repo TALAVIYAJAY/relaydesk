@@ -438,3 +438,47 @@ async def test_round_robin_fairness_and_offline_queue(client: AsyncClient):
         counts[aid] = counts.get(aid, 0) + 1
     assert len(counts) == 3
     assert max(counts.values()) - min(counts.values()) <= 1
+
+
+@pytest.mark.asyncio
+async def test_1000_conversations_10_agents_round_robin_fairness(client: AsyncClient):
+    admin_tok = await _login(client, settings.admin_email, settings.admin_password)
+    admin_hdr = {"Authorization": f"Bearer {admin_tok}"}
+
+    ib = (
+        await client.post(
+            "/api/inboxes",
+            headers=admin_hdr,
+            json={"name": "Fair1000", "website_url": "http://f.test", "allowed_origins": ["http://f.test"], "prechat_enabled": False},
+        )
+    ).json()
+
+    for i in range(10):
+        ag_res = await client.post(
+            "/api/agents",
+            headers=admin_hdr,
+            json={"name": f"F{i}", "email": f"f{i}@test.com", "password": "Password123", "all_inboxes": True, "max_open_chats": 200},
+        )
+        assert ag_res.status_code == 201, ag_res.text
+        tok = await _login(client, f"f{i}@test.com", "Password123")
+        await client.patch("/api/agents/me/status", headers={"Authorization": f"Bearer {tok}"}, json={"status": "online"})
+
+    async def create_one():
+        r = await client.post("/api/widget/session", headers={"Origin": "http://f.test"}, json={"widget_key": ib["widget_key"], "answers": {}})
+        assert r.status_code == 201
+
+    # 1,000 concurrent conversations in batches of 50
+    for _ in range(20):
+        await asyncio.gather(*[create_one() for _ in range(50)])
+
+    counts: dict[str, int] = {}
+    for offset in range(0, 1000, 200):
+        page = (await client.get(f"/api/conversations?limit=200&offset={offset}", headers=admin_hdr)).json()
+        for c in page:
+            aid = c["assigned_agent_id"]
+            assert aid is not None
+            counts[aid] = counts.get(aid, 0) + 1
+
+    assert len(counts) == 10
+    for aid, cnt in counts.items():
+        assert 98 <= cnt <= 102, f"Agent {aid} got {cnt} (expected 100 +/- 2)"

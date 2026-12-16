@@ -119,7 +119,6 @@ async def visitor_ws(websocket: WebSocket, token: str):
                         client_msg_id=str(client_msg_id)[:64] if client_msg_id else None,
                     )
                     await db.commit()
-                    await db.refresh(msg)
 
                 msg_out = MessageOut.model_validate(msg).model_dump(mode="json")
                 await websocket.send_json(
@@ -258,9 +257,6 @@ async def staff_ws(websocket: WebSocket, token: str):
                         client_msg_id=str(client_msg_id)[:64] if client_msg_id else None,
                     )
                     await db.commit()
-                    await db.refresh(msg)
-                    if joined_msg:
-                        await db.refresh(joined_msg)
 
                 msg_out = MessageOut.model_validate(msg).model_dump(mode="json")
                 await websocket.send_json(

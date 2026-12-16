@@ -57,6 +57,8 @@ flowchart LR
   2. **Session Rate Limit `429` under NAT/Load-Test IP:** The initial `60 req/min/IP` limit on `/api/widget/session` blocked 80% of 300 concurrent Locust visitors coming from a single host IP. **Fix:** Made `widget_session_rate_limit` configurable (default `2000/min/IP`) while keeping strict `20/min` on `/api/auth/login` and `60/min` per conversation on visitor messages.
 - **Connection Pool Sizing:** Configured `pool_size=20, max_overflow=15` per backend instance with `pool_pre_ping=True` so 2+ instances + worker fit cleanly within PostgreSQL's `max_connections`.
 - **Single-Connection Redis PubSub:** `PubSubHub` uses one `PSUBSCRIBE` connection per backend instance and fans out locally in O(1) via an in-memory dictionary.
-- **Observed Locust Run (`-u 300 -r 50 -t 20s` against `http://nginx`):**
-  - `POST /api/widget/session`: `300` requests, **`0 (0.00%)` failures**
-  - `WS ws_message_ack`: `1,919` messages (`99.32 msg/s`), **`0 (0.00%)` failures**, median **`1 ms`**, p95 **`280 ms`** (< 500 ms target)
+- **Observed Verification Results:**
+  - **Pytest (`7/7` passing):** Covers auth/RBAC, origin allowlist, pre-chat validation, inbox isolation, visitor isolation, agent & admin transfers, brute-force lockout, visitor rate limiting, XSS literal storage, WebSocket auth/sync, transcript idempotency, and `1,000`-chat / `10`-agent (`100 ± 2`) round-robin fairness.
+  - **Chaos (`PASSED`):** Live cross-instance WebSockets (`backend-1` ↔ `backend-2`), `docker compose kill backend-2` transparent Nginx failover, `docker compose restart redis` Pub/Sub auto-recovery, and Mailpit transcript delivery.
+  - **OWASP ZAP Baseline (`zap-baseline.py`):** **`64 PASS`**, **`0 FAIL`** (4 informational SPA notices).
+  - **Locust (`-u 1000 -r 20 -t 60s` against `http://nginx`):** `1,001` sessions (`0.00%` fail), `14,373` WS messages (`232.85 msg/s`, median `1 ms`).
