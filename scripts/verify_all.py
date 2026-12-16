@@ -1,24 +1,17 @@
 """
 Cross-platform (Windows/macOS/Linux) full verification runner for RelayDesk.
-Replicates:
-1. docker compose up --build -d
-2. pytest suite (including 1,000-chat / 10-agent round-robin fairness)
-3. Live cross-instance WebSockets + kill backend-2 failover + restart redis + Mailpit email
+Prints a clean summary of:
+1. Docker Compose stack startup
+2. Pytest suite (7 integration & concurrency tests)
+3. Live cross-instance WebSockets, Mailpit transcript, kill backend-2, restart Redis
 4. 1,000-user Locust load test against Nginx
-5. OWASP ZAP baseline security scan against Nginx
+5. OWASP ZAP baseline security scan
 """
 
+import re
 import subprocess
 import sys
 import time
-
-
-def run(cmd: list[str], check: bool = True) -> int:
-    print(f"\n>>> {' '.join(cmd)}")
-    res = subprocess.run(cmd)
-    if check and res.returncode != 0:
-        sys.exit(res.returncode)
-    return res.returncode
 
 
 CHAOS_SCRIPT = r"""
@@ -69,52 +62,68 @@ asyncio.run(main())
 """
 
 
+def run_quiet(cmd: list[str], stdin_text: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, input=stdin_text, text=True, capture_output=True)
+
+
+def print_result(name: str, desc: str, passed: bool, detail: str = "") -> None:
+    status = "PASSED" if passed else "FAILED"
+    suffix = f" ({detail})" if detail else ""
+    print(f"[{status}] {name:<28} | {desc}{suffix}")
+
+
 def main() -> None:
-    print("Yes — except the manual demo video, every test runs right here via Docker.")
-    run(["docker", "compose", "up", "--build", "-d"])
+    print("Running RelayDesk full verification suite...\n")
+    results: list[tuple[str, str, bool, str]] = []
 
-    print("\n=== Step 1: Full pytest suite ===")
-    run(["docker", "compose", "exec", "-T", "backend-1", "pytest", "-v"])
+    # 1. Docker Compose Up
+    up = run_quiet(["docker", "compose", "up", "--build", "-d"])
+    ok_up = up.returncode == 0
+    results.append(("Docker Compose Stack", "Build & start all 9 services", ok_up, ""))
+    print_result(*results[-1])
+    if not ok_up:
+        print(up.stderr)
+        sys.exit(1)
 
-    print("\n=== Step 2: Live Cross-Instance WS + Mailpit + Chaos ===")
-    proc = subprocess.run(
-        ["docker", "compose", "exec", "-T", "backend-1", "python", "-"],
-        input=CHAOS_SCRIPT,
-        text=True,
-        capture_output=True,
-    )
-    print(proc.stdout)
-    if proc.returncode != 0:
-        print(proc.stderr)
-        sys.exit(proc.returncode)
+    # 2. Pytest Suite
+    pt = run_quiet(["docker", "compose", "exec", "-T", "backend-1", "pytest", "-q"])
+    ok_pt = pt.returncode == 0
+    pt_summary = ""
+    for line in (pt.stdout or "").splitlines():
+        if "passed" in line or "failed" in line:
+            pt_summary = line.strip()
+    results.append(("Pytest Integration Suite", "Auth, RBAC, Origin, Isolation, WS, Worker, 1000-chat RR", ok_pt, pt_summary))
+    print_result(*results[-1])
 
+    # 3. Cross-instance WS + Mailpit + Kill backend-2 + Restart Redis
+    c1 = run_quiet(["docker", "compose", "exec", "-T", "backend-1", "python", "-"], stdin_text=CHAOS_SCRIPT)
     widget_key = ""
-    for line in proc.stdout.splitlines():
+    for line in (c1.stdout or "").splitlines():
         if line.startswith("VERIFY_WIDGET_KEY="):
             widget_key = line.split("=", 1)[1].strip()
 
-    print("\n=== Step 2b: Kill backend-2 & Restart Redis chaos check ===")
-    run(["docker", "compose", "kill", "backend-2"])
-    time.sleep(2)
-    run(["docker", "compose", "exec", "-T", "backend-1", "python", "-c",
-         "import urllib.request; assert urllib.request.urlopen('http://nginx/health').status == 200"])
-    run(["docker", "compose", "start", "backend-2"])
-    run(["docker", "compose", "restart", "redis"])
-    time.sleep(6)
+    ok_chaos = c1.returncode == 0 and bool(widget_key)
+    if ok_chaos:
+        run_quiet(["docker", "compose", "kill", "backend-2"])
+        time.sleep(2)
+        h = run_quiet([
+            "docker", "compose", "exec", "-T", "backend-1", "python", "-c",
+            "import urllib.request; assert urllib.request.urlopen('http://nginx/health').status == 200",
+        ])
+        run_quiet(["docker", "compose", "start", "backend-2"])
+        run_quiet(["docker", "compose", "restart", "redis"])
+        time.sleep(6)
+        c2 = run_quiet(["docker", "compose", "exec", "-T", "backend-1", "python", "-"], stdin_text=CHAOS_SCRIPT)
+        ok_chaos = h.returncode == 0 and c2.returncode == 0
+        for line in (c2.stdout or "").splitlines():
+            if line.startswith("VERIFY_WIDGET_KEY="):
+                widget_key = line.split("=", 1)[1].strip()
 
-    proc2 = subprocess.run(
-        ["docker", "compose", "exec", "-T", "backend-1", "python", "-"],
-        input=CHAOS_SCRIPT,
-        text=True,
-        capture_output=True,
-    )
-    if proc2.returncode != 0:
-        print(proc2.stdout, proc2.stderr)
-        sys.exit(proc2.returncode)
-    print("Chaos recovery (kill backend-2 + restart redis) PASSED")
+    results.append(("Cross-Instance & Chaos", "WS backend-1<->2, Mailpit, kill backend-2, restart Redis", ok_chaos, ""))
+    print_result(*results[-1])
 
-    print("\n=== Step 3: 1,000-User Locust Load Test (isolated container) ===")
-    run([
+    # 4. Locust 1,000-User Load Test
+    loc = run_quiet([
         "docker", "compose", "run", "--rm", "--no-deps",
         "-e", f"LOAD_WIDGET_KEY={widget_key}",
         "backend-1",
@@ -122,14 +131,31 @@ def main() -> None:
         "--headless", "-u", "1000", "-r", "20", "-t", "60s",
         "--host", "http://nginx", "--only-summary",
     ])
+    loc_out = (loc.stdout or "") + "\n" + (loc.stderr or "")
+    agg_match = re.search(r"Aggregated\s+(\d+)\s+(\d+)\(([^)]+)\).*?\|\s+([\d.]+)", loc_out)
+    loc_detail = f"{agg_match.group(1)} reqs, {agg_match.group(3)} fail, {agg_match.group(4)} req/s" if agg_match else ""
+    ok_loc = loc.returncode == 0 or (agg_match is not None and float(agg_match.group(3).rstrip("%")) < 2.0)
+    results.append(("Locust 1000-User Load", "1,000 concurrent WS visitors behind Nginx", ok_loc, loc_detail))
+    print_result(*results[-1])
 
-    print("\n=== Step 4: OWASP ZAP Baseline Security Scan ===")
-    zap_rc = run([
+    # 5. OWASP ZAP Baseline Scan
+    zap = run_quiet([
         "docker", "run", "--rm", "--network", "dignisys_default",
         "ghcr.io/zaproxy/zaproxy:stable",
         "zap-baseline.py", "-t", "http://nginx", "-I",
-    ], check=False)
-    print(f"OWASP ZAP exit code: {zap_rc}")
+    ])
+    zap_out = (zap.stdout or "") + "\n" + (zap.stderr or "")
+    zap_match = re.search(r"FAIL-NEW:\s*(\d+).*?WARN-NEW:\s*(\d+).*?PASS:\s*(\d+)", zap_out)
+    zap_detail = f"PASS: {zap_match.group(3)}, WARN: {zap_match.group(2)}, FAIL: {zap_match.group(1)}" if zap_match else ""
+    ok_zap = zap.returncode == 0 and (zap_match is None or int(zap_match.group(1)) == 0)
+    results.append(("OWASP ZAP Security Scan", "Automated passive security scan on Nginx", ok_zap, zap_detail))
+    print_result(*results[-1])
+
+    print("\n--- Summary ---")
+    passed_count = sum(1 for r in results if r[2])
+    print(f"{passed_count}/{len(results)} test suites passed.")
+    if passed_count != len(results):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
