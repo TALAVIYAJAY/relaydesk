@@ -5,15 +5,18 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.db import AsyncSessionLocal
+from app.realtime import hub
 from app.redis_client import close_redis, get_redis
-from app.routers import agents, auth, conversations, inboxes, widget
+from app.routers import agents, auth, conversations, inboxes, widget, ws
 
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    hub.start()
     yield
+    await hub.stop()
     await close_redis()
 
 
@@ -32,6 +35,7 @@ app.include_router(inboxes.router)
 app.include_router(agents.router)
 app.include_router(widget.router)
 app.include_router(conversations.router)
+app.include_router(ws.router)
 
 
 @app.get("/health")
