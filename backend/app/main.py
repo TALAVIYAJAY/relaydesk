@@ -6,7 +6,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.db import AsyncSessionLocal
 from app.redis_client import close_redis, get_redis
-from app.routers import auth
+from app.routers import agents, auth, conversations, inboxes, widget
 
 settings = get_settings()
 
@@ -28,6 +28,10 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(inboxes.router)
+app.include_router(agents.router)
+app.include_router(widget.router)
+app.include_router(conversations.router)
 
 
 @app.get("/health")
