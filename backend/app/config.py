@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     visitor_token_secret: str = "change-me-to-another-long-random-secret"
     jwt_expire_minutes: int = 720
 
-    admin_email: str = "admin@relaydesk.local"
+    admin_email: str = "admin@relaydesk.com"
     admin_password: str = "Admin@12345"
     admin_name: str = "Admin User"
 
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     smtp_host: str = "mailpit"
     smtp_port: int = 1025
-    smtp_from: str = "noreply@relaydesk.local"
+    smtp_from: str = "noreply@relaydesk.com"
 
     default_max_open_chats: int = 5
     max_message_length: int = 2000

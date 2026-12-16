@@ -8,6 +8,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.db import AsyncSessionLocal, engine
 from app.main import app
+from app.redis_client import close_redis
 from app.seed import seed_admin
 
 settings = get_settings()
@@ -20,6 +21,7 @@ async def clean_db():
         await db.commit()
     await seed_admin()
     yield
+    await close_redis()
     await engine.dispose()
 
 

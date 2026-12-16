@@ -16,7 +16,7 @@ Once running:
 - **Mailpit Email UI:** `http://localhost:8025`
 
 ### Seeded Admin Credentials
-- **Email:** `admin@relaydesk.local`
+- **Email:** `admin@relaydesk.com`
 - **Password:** `Admin@12345`
 
 ## Environment Variables
