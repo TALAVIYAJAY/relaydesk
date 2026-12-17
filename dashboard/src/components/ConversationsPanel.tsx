@@ -32,6 +32,7 @@ export default function ConversationsPanel({ inboxes, token }: Props) {
 
   const wsRef = useRef<WebSocket | null>(null);
   const selectedIdRef = useRef<string | null>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   selectedIdRef.current = selectedId;
 
   async function loadList() {
@@ -92,7 +93,9 @@ export default function ConversationsPanel({ inboxes, token }: Props) {
             if (!msg) return;
             loadList();
             if (msg.conversation_id === selectedIdRef.current) {
-              setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+              setMessages((prev) =>
+                prev.some((m) => m.id === msg.id) ? prev : [...prev, msg].sort((a, b) => a.seq - b.seq)
+              );
               if (msg.sender_type === "visitor") {
                 setVisitorTyping(false);
                 conversationApi.markRead(msg.conversation_id);
@@ -130,7 +133,9 @@ export default function ConversationsPanel({ inboxes, token }: Props) {
     const clientMsgId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setReply("");
 
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "typing", conversation_id: selectedId, is_typing: false }));
       wsRef.current.send(
         JSON.stringify({
           type: "message.send",
@@ -313,6 +318,14 @@ export default function ConversationsPanel({ inboxes, token }: Props) {
                     wsRef.current.send(
                       JSON.stringify({ type: "typing", conversation_id: selectedId, is_typing: true })
                     );
+                    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+                    typingTimeoutRef.current = setTimeout(() => {
+                      if (wsRef.current?.readyState === WebSocket.OPEN && selectedId) {
+                        wsRef.current.send(
+                          JSON.stringify({ type: "typing", conversation_id: selectedId, is_typing: false })
+                        );
+                      }
+                    }, 1500);
                   }
                 }}
                 placeholder="Type a reply..."

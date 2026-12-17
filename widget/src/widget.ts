@@ -130,7 +130,9 @@ interface ChatMessage {
     if (seenIds.has(m.id)) return;
     seenIds.add(m.id);
     messages.push(m);
+    messages.sort((a, b) => a.seq - b.seq);
     if (m.seq > lastSeq) lastSeq = m.seq;
+    if (m.sender_type === "staff" && typingEl) typingEl.textContent = "";
     renderMessages();
   }
 
