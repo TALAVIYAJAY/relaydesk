@@ -12,6 +12,16 @@ export default function HomePage() {
   const [user, setUser] = useState<User | null>(null);
   const [tab, setTab] = useState<"inbox" | "inboxes" | "agents">("inbox");
   const [inboxes, setInboxes] = useState<Inbox[]>([]);
+
+  function switchTab(next: "inbox" | "inboxes" | "agents") {
+    setTab(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "inbox") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", next);
+      window.history.replaceState({}, "", url.toString());
+    }
+  }
   const [agents, setAgents] = useState<User[]>([]);
 
   const [email, setEmail] = useState("");
@@ -28,6 +38,10 @@ export default function HomePage() {
   }
 
   useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t === "inboxes" || t === "agents" || t === "inbox") {
+      setTab(t);
+    }
     const saved = localStorage.getItem("rd_token");
     if (saved) {
       setToken(saved);
@@ -114,7 +128,7 @@ export default function HomePage() {
           <span className="font-bold text-lg text-blue-600">RelayDesk</span>
           <nav className="flex gap-2 text-sm">
             <button
-              onClick={() => setTab("inbox")}
+              onClick={() => switchTab("inbox")}
               className={`px-3 py-1.5 rounded font-medium ${tab === "inbox" ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50"}`}
             >
               Chats
@@ -122,13 +136,13 @@ export default function HomePage() {
             {user.role === "admin" && (
               <>
                 <button
-                  onClick={() => setTab("inboxes")}
+                  onClick={() => switchTab("inboxes")}
                   className={`px-3 py-1.5 rounded font-medium ${tab === "inboxes" ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50"}`}
                 >
                   Inboxes & Widget
                 </button>
                 <button
-                  onClick={() => setTab("agents")}
+                  onClick={() => switchTab("agents")}
                   className={`px-3 py-1.5 rounded font-medium ${tab === "agents" ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50"}`}
                 >
                   Agents
