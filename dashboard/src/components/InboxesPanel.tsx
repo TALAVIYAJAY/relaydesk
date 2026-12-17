@@ -21,8 +21,9 @@ const PRESET_ORIGINS = [
 export default function InboxesPanel({ inboxes, onRefresh }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [websiteUrl, setWebsiteUrl] = useState("http://localhost:8080");
-  const [allowedOrigins, setAllowedOrigins] = useState<string[]>(["http://localhost:8080"]);
+  const [websiteUrl, setWebsiteUrl] = useState("");
+  const [allowedOrigins, setAllowedOrigins] = useState<string[]>([]);
+  const [demoFilled, setDemoFilled] = useState(false);
   const [extraDomain, setExtraDomain] = useState("");
   const [greeting, setGreeting] = useState("Hi! How can we help you today?");
   const [themeColor, setThemeColor] = useState("#2563eb");
@@ -36,8 +37,9 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
   function resetForm() {
     setEditingId(null);
     setName("");
-    setWebsiteUrl("http://localhost:8080");
-    setAllowedOrigins(["http://localhost:8080"]);
+    setWebsiteUrl("");
+    setAllowedOrigins([]);
+    setDemoFilled(false);
     setExtraDomain("");
     setGreeting("Hi! How can we help you today?");
     setThemeColor("#2563eb");
@@ -167,10 +169,16 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
                 onClick={() => {
                   setWebsiteUrl("http://localhost:8080");
                   syncOriginFromUrl("http://localhost:8080");
+                  setDemoFilled(true);
+                  setTimeout(() => setDemoFilled(false), 2000);
                 }}
-                className="text-[11px] text-blue-600 hover:underline"
+                className={`text-[11px] font-medium px-2 py-0.5 rounded transition ${
+                  demoFilled
+                    ? "bg-green-100 text-green-700"
+                    : "text-blue-600 hover:bg-blue-50"
+                }`}
               >
-                Use Demo Site
+                {demoFilled ? "✓ Demo Site Filled" : "Use Demo Site"}
               </button>
             </div>
             <input
