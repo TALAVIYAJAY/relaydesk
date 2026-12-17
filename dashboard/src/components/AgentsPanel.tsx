@@ -18,6 +18,7 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
   const [selectedInboxes, setSelectedInboxes] = useState<string[]>([]);
   const [maxOpen, setMaxOpen] = useState(5);
   const [error, setError] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   function resetForm() {
     setEditingId(null);
@@ -178,56 +179,87 @@ export default function AgentsPanel({ agents, inboxes, onRefresh }: Props) {
       </form>
 
       <div className="space-y-3">
-        {agents.map((ag) => (
-          <div
-            key={ag.id}
-            className="bg-white border border-slate-200 rounded-lg p-4 flex items-center justify-between"
-          >
-            <div>
-              <div className="font-semibold flex items-center gap-2">
-                {ag.name}
-                <span className="text-xs font-normal px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 capitalize">
-                  {ag.status}
-                </span>
-                {!ag.is_active && (
-                  <span className="text-xs font-normal px-2 py-0.5 rounded-full bg-red-100 text-red-700">
-                    Deactivated
-                  </span>
-                )}
+        {agents.map((ag) => {
+          const accessNames = ag.all_inboxes
+            ? "All Websites"
+            : inboxes
+                .filter((ib) => ag.inbox_ids.includes(ib.id))
+                .map((ib) => ib.name)
+                .join(", ") || "None";
+
+          return (
+            <div key={ag.id} className="bg-white border border-slate-200 rounded-lg p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-semibold flex items-center gap-2">
+                    {ag.name}
+                    <span className="text-xs font-normal px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 capitalize">
+                      {ag.status}
+                    </span>
+                    {!ag.is_active && (
+                      <span className="text-xs font-normal px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                        Deactivated
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    {ag.email} · Max chats: {ag.max_open_chats} ·{" "}
+                    {ag.all_inboxes ? "All websites" : `${ag.inbox_ids.length} website(s)`}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(expandedId === ag.id ? null : ag.id)}
+                    className="text-xs text-slate-600 hover:text-slate-900 font-medium px-1.5"
+                  >
+                    {expandedId === ag.id ? "▾ Details" : "▸ Details"}
+                  </button>
+                  <button
+                    onClick={() => startEdit(ag)}
+                    className="text-xs border border-slate-300 px-2.5 py-1 rounded hover:bg-slate-50"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await agentApi.update(ag.id, { is_active: !ag.is_active });
+                      onRefresh();
+                    }}
+                    className="text-xs border border-slate-300 px-2.5 py-1 rounded hover:bg-slate-50"
+                  >
+                    {ag.is_active ? "Deactivate" : "Activate"}
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await agentApi.remove(ag.id);
+                      onRefresh();
+                    }}
+                    className="text-xs border border-red-200 text-red-600 px-2.5 py-1 rounded hover:bg-red-50"
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
-              <div className="text-xs text-slate-500 mt-0.5">
-                {ag.email} · Max chats: {ag.max_open_chats} ·{" "}
-                {ag.all_inboxes ? "All websites" : `${ag.inbox_ids.length} website(s)`}
-              </div>
+
+              {expandedId === ag.id && (
+                <div className="bg-slate-50 border border-slate-200 rounded p-3 text-xs space-y-1 text-slate-700">
+                  <div>
+                    <span className="font-semibold">Account Status:</span>{" "}
+                    {ag.is_active ? "Active" : "Deactivated"} ·{" "}
+                    <span className="capitalize">{ag.status}</span>
+                  </div>
+                  <div>
+                    <span className="font-semibold">Max Simultaneous Chats:</span> {ag.max_open_chats}
+                  </div>
+                  <div>
+                    <span className="font-semibold">Website Access:</span> {accessNames}
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => startEdit(ag)}
-                className="text-xs border border-slate-300 px-2.5 py-1 rounded hover:bg-slate-50"
-              >
-                Edit
-              </button>
-              <button
-                onClick={async () => {
-                  await agentApi.update(ag.id, { is_active: !ag.is_active });
-                  onRefresh();
-                }}
-                className="text-xs border border-slate-300 px-2.5 py-1 rounded hover:bg-slate-50"
-              >
-                {ag.is_active ? "Deactivate" : "Activate"}
-              </button>
-              <button
-                onClick={async () => {
-                  await agentApi.remove(ag.id);
-                  onRefresh();
-                }}
-                className="text-xs border border-red-200 text-red-600 px-2.5 py-1 rounded hover:bg-red-50"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {agents.length === 0 && (
           <div className="bg-white border border-slate-200 rounded-lg p-6 text-center text-sm text-slate-400">
             No agents yet. Add your first team member on the left.

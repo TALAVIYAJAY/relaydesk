@@ -33,6 +33,7 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
   const [fields, setFields] = useState<PreChatField[]>(DEFAULT_FIELDS);
   const [error, setError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   function resetForm() {
     setEditingId(null);
@@ -472,7 +473,48 @@ export default function InboxesPanel({ inboxes, onRefresh }: Props) {
               >
                 Test on Demo Site ↗
               </a>
+              <button
+                type="button"
+                onClick={() => setExpandedId(expandedId === inbox.id ? null : inbox.id)}
+                className="ml-auto text-slate-600 hover:text-slate-900 font-medium"
+              >
+                {expandedId === inbox.id ? "▾ Hide Details" : "▸ Details"}
+              </button>
             </div>
+
+            {expandedId === inbox.id && (
+              <div className="bg-slate-50 border border-slate-200 rounded p-3 text-xs space-y-1.5 text-slate-700">
+                <div>
+                  <span className="font-semibold">Allowed Domains:</span>{" "}
+                  {inbox.allowed_origins.join(", ") || "None"}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">Greeting:</span> &ldquo;{inbox.greeting_message}&rdquo;
+                  <span
+                    className="inline-block w-3 h-3 rounded-full border border-slate-300"
+                    style={{ background: inbox.theme_color }}
+                    title={inbox.theme_color}
+                  />
+                </div>
+                <div>
+                  <span className="font-semibold">Round-Robin Auto-Assign:</span>{" "}
+                  {inbox.auto_assign ? "On" : "Off"}
+                </div>
+                <div>
+                  <span className="font-semibold">Pre-Chat Form:</span>{" "}
+                  {inbox.prechat_enabled
+                    ? inbox.prechat_fields.length
+                      ? inbox.prechat_fields
+                          .map((f) => {
+                            const opts = f.type === "dropdown" && f.options.length ? `: ${f.options.join(", ")}` : "";
+                            return `${f.label} (${f.type}${f.required ? ", Required" : ""}${opts})`;
+                          })
+                          .join(" · ")
+                      : "Enabled (no fields)"
+                    : "Disabled"}
+                </div>
+              </div>
+            )}
           </div>
         ))}
       </div>
