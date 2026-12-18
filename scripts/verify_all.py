@@ -66,20 +66,16 @@ def run_quiet(cmd: list[str], stdin_text: str | None = None) -> subprocess.Compl
     return subprocess.run(cmd, input=stdin_text, text=True, capture_output=True)
 
 
-def cleanup_test_data() -> None:
-    """Remove test inboxes, agents, conversations, and Mailpit emails created during verification."""
-    sql = (
-        "DELETE FROM messages WHERE conversation_id IN ("
-        "SELECT id FROM conversations WHERE visitor_name IN ('Website Visitor', 'ChaosVisitor') "
-        "OR inbox_id IN (SELECT id FROM inboxes WHERE name IN ('VerifyAll', 'LoadBox', 'Fair1000'))); "
-        "DELETE FROM conversations WHERE visitor_name IN ('Website Visitor', 'ChaosVisitor') "
-        "OR inbox_id IN (SELECT id FROM inboxes WHERE name IN ('VerifyAll', 'LoadBox', 'Fair1000')); "
-        "DELETE FROM agent_inbox_access WHERE inbox_id IN (SELECT id FROM inboxes WHERE name IN ('VerifyAll', 'LoadBox', 'Fair1000')) "
-        "OR user_id IN (SELECT id FROM users WHERE email LIKE 'f%@test.com'); "
-        "DELETE FROM inboxes WHERE name IN ('VerifyAll', 'LoadBox', 'Fair1000'); "
-        "DELETE FROM users WHERE email LIKE 'f%@test.com';"
-    )
-    run_quiet(["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "relaydesk", "-d", "relaydesk", "-c", sql])
+def snapshot_db() -> str | None:
+    """Snapshot the current PostgreSQL database so verification never wipes user data."""
+    dump = run_quiet(["docker", "compose", "exec", "-T", "postgres", "pg_dump", "--clean", "--if-exists", "-U", "relaydesk", "relaydesk"])
+    return dump.stdout if dump.returncode == 0 and dump.stdout else None
+
+
+def restore_db(sql_dump: str | None) -> None:
+    """Restore the pre-test PostgreSQL snapshot and clear Mailpit test emails."""
+    if sql_dump:
+        run_quiet(["docker", "compose", "exec", "-T", "postgres", "psql", "-U", "relaydesk", "-d", "relaydesk"], stdin_text=sql_dump)
     run_quiet([
         "docker", "compose", "exec", "-T", "backend-1", "python", "-c",
         "import urllib.request; req = urllib.request.Request('http://mailpit:8025/api/v1/messages', method='DELETE'); urllib.request.urlopen(req)",
@@ -105,6 +101,7 @@ def main() -> None:
         print(up.stderr)
         sys.exit(1)
 
+    db_snapshot = snapshot_db()
     try:
         # 2. Pytest Suite
         pt = run_quiet(["docker", "compose", "exec", "-T", "backend-1", "pytest", "-q"])
@@ -172,7 +169,7 @@ def main() -> None:
         results.append(("OWASP ZAP Security Scan", "Automated passive security scan on Nginx", ok_zap, zap_detail))
         print_result(*results[-1])
     finally:
-        cleanup_test_data()
+        restore_db(db_snapshot)
 
     print("\n--- Summary ---")
     passed_count = sum(1 for r in results if r[2])
