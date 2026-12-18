@@ -31,7 +31,7 @@ flowchart LR
 6. **Redis Restart Recovery:** `PubSubHub._listener_loop` catches `RedisError`, reconnects with exponential backoff (`0.5s -> 5s`), and re-subscribes automatically. Clients reconnect and send `{"type": "sync", "after_seq": N}` to replay any missed messages with zero duplicates.
 
 ## 3. Atomic Round-Robin Assignment
-- When a new conversation starts in an inbox with `auto_assign = True`, `assign_conversation_round_robin` locks the single `Inbox` row (`SELECT ... FOR UPDATE`).
+- When a new conversation starts in an inbox with `auto_assign = True`, `assign_conversation_round_robin` locks the `Conversation` row (`SELECT ... FOR UPDATE`) and uses atomic `Redis INCR` (`inbox:rr:{inbox_id}`) with fallback to `inbox.rr_cursor`.
 - It queries active, `online` agents with access to that inbox whose open/pending chat count is below `max_open_chats`, sorted deterministically by `user.id`.
 - It selects `eligible[inbox.rr_cursor % len(eligible)]`, increments `inbox.rr_cursor`, assigns `conversation.assigned_agent_id`, and inserts a `system` timeline event.
 - Because the `Inbox` row is locked for ~1–2 ms, simultaneous requests hitting `backend-1` and `backend-2` serialize cleanly: **zero double-assignments, zero skipped agents, and `100 ± 2` fairness across 10 agents**.

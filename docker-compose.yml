@@ -97,6 +97,7 @@ services:
     build:
       context: ./backend
     command: arq app.worker.WorkerSettings
+    restart: on-failure
     env_file:
       - .env.example
     environment:
